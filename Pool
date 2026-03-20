@@ -1,0 +1,92 @@
+name: Aura Pro Pool All-In-One Build
+on: [push]
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Install Dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y python3-pip build-essential libffi-dev libssl-dev openjdk-17-jdk git zip unzip
+          pip3 install --user --upgrade buildozer Cython==0.29.33 virtualenv
+
+      - name: Generate Source Files (Auto-Create)
+        run: |
+          # Create main.py directly on the server
+          cat <<EOF > main.py
+          from kivy.app import App
+          from kivy.uix.widget import Widget
+          from kivy.graphics import Color, Line
+          from kivy.clock import Clock
+
+          class AuraOverlay(Widget):
+              def __init__(self, **kwargs):
+                  super().__init__(**kwargs)
+                  Clock.schedule_interval(self.draw, 1.0/60.0)
+              def draw(self, dt):
+                  self.canvas.clear()
+                  with self.canvas:
+                      Color(0, 1, 0, 1) # Neon Green
+                      Line(points=[200, 200, 800, 800], width=4)
+
+          class PoolApp(App):
+              def build(self):
+                  return AuraOverlay()
+
+          if __name__ == '__main__':
+              PoolApp().run()
+          EOF
+
+          # Create buildozer.spec directly on the server
+          cat <<EOF > buildozer.spec
+          [app]
+          title = AuraProPool
+          package.name = aura.pool.cheto
+          package.domain = org.aura
+          source.dir = .
+          source.include_exts = py,png,jpg,kv,atlas
+          version = 0.1
+          requirements = python3,kivy,android
+          orientation = landscape
+          android.permissions = SYSTEM_ALERT_WINDOW
+          android.api = 34
+          android.minapi = 21
+          android.ndk = 26b
+          android.archs = arm64-v8a
+          android.allow_backup = False
+          [buildozer]
+          log_level = 2
+          warn_on_root = 0
+          EOF
+
+      - name: Build with Auto-Responder
+        run: |
+          export PATH=$PATH:$HOME/.local/bin
+          
+          # This Python script acts as your "Reply Box"
+          python3 -c "
+          import subprocess, sys
+          cmd = ['buildozer', '-v', 'android', 'debug']
+          p = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+          while True:
+              line = p.stdout.readline()
+              if not line and p.poll() is not None: break
+              if line:
+                  print(line.strip())
+                  # Automatically detects [y/n] or 'Accept?' and types 'y'
+                  if '[y/n]' in line.lower() or 'accept?' in line.lower() or 'agree' in line.lower():
+                      print('>>> SYSTEM AUTO-REPLY: y')
+                      p.stdin.write('y\n')
+                      p.stdin.flush()
+          sys.exit(p.returncode)
+          "
+
+      - name: Upload Finished APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: PoolAura-March2026-APK
+          path: bin/*.apk
